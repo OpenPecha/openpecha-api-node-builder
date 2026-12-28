@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { MessageSquarePlus, Trash2, TriangleAlert } from 'lucide-react';
+import { MessageSquarePlus, Pencil, Trash2, TriangleAlert, Undo2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { goesAgainst, type NoteEdit, type PairNote } from '../notes';
 import { NoteDetailTags, NoteForm, NoteList, type KindGroup } from './PairNotes';
@@ -13,15 +13,85 @@ export function NotesToSave({
   notes,
   verdict,
   onRemove,
-}: Readonly<{ notes: PairNote[]; verdict: 'same' | 'different'; onRemove?: (id: string) => void }>) {
+  removed,
+  onKeep,
+  onEdit,
+  onWriting,
+}: Readonly<{
+  notes: PairNote[];
+  verdict: 'same' | 'different';
+  onRemove?: (id: string) => void;
+  /** With `onKeep` (an admin's correction): these of `notes` are left out of the answer
+   * but still listed, struck through, so they can be kept again. Without it, `notes`
+   * holds only the notes kept. */
+  removed?: string[];
+  onKeep?: (id: string) => void;
+  /** An admin's correction: a note's type and text can be changed here; the change is
+   * saved with the answer. */
+  onEdit?: (note: PairNote, edit: NoteEdit) => Promise<void>;
+  /** Told while a note is being changed: the answer waits for it to be saved or dropped. */
+  onWriting?: (writing: boolean) => void;
+}>) {
   const { t } = useTranslation();
+  const [editing, setEditing] = useState<string | null>(null);
+  useEffect(() => onWriting?.(editing != null), [editing, onWriting]);
   if (notes.length === 0) return null;
+  const isRemoved = (id: string) => Boolean(onKeep && removed?.includes(id));
+  const count = notes.filter((n) => !isRemoved(n.id)).length;
   return (
     <div className="space-y-1.5">
-      <h3 className="text-xs font-medium text-gray-600">{t('dedup.answerNotes.savedWith', { count: notes.length })}</h3>
-      <ul className="max-h-56 space-y-1.5 overflow-y-auto">
+      <h3 className="text-xs font-medium text-gray-600">{t('dedup.answerNotes.savedWith', { count })}</h3>
+      {/* No height limit while a note is changed: the form needs the room. */}
+      <ul className={`space-y-1.5 ${editing ? '' : 'max-h-56 overflow-y-auto'}`}>
         {notes.map((note) => {
-          const against = goesAgainst(note, verdict);
+          const gone = isRemoved(note.id);
+          const against = !gone && goesAgainst(note, verdict);
+          if (gone) {
+            return (
+              <li key={note.id} className="flex items-start gap-2 rounded-md border border-dashed border-gray-300 px-3 py-2">
+                <div className="min-w-0 flex-1 text-gray-400 line-through">
+                  {note.quote && <p className="mb-1 line-clamp-1 font-monlam text-sm">{note.quote}</p>}
+                  <NoteDetailTags note={note} />
+                  {note.text && <p className="line-clamp-2 whitespace-pre-wrap break-words text-sm">{note.text}</p>}
+                  {goesAgainst(note, verdict) && (
+                    <p className="mt-1 text-xs no-underline">{t(`dedup.answerNotes.removedAgainst.${verdict}`)}</p>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onKeep?.(note.id)}
+                  className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded px-1.5 py-1 text-xs font-medium text-gray-700 hover:bg-gray-200"
+                >
+                  <Undo2 className="h-3.5 w-3.5" /> {t('dedup.answerNotes.keep')}
+                </button>
+              </li>
+            );
+          }
+          if (editing === note.id && onEdit) {
+            return (
+              <li key={note.id} className="space-y-2 rounded-md border border-gray-300 bg-white px-3 py-2">
+                {note.quote && (
+                  <blockquote className="line-clamp-2 border-l-2 border-amber-300 pl-2 font-monlam text-sm text-gray-600">{note.quote}</blockquote>
+                )}
+                <NoteForm
+                  target={note.target}
+                  initialText={note.text}
+                  initialDetails={note}
+                  // The types that go with the answer; a type from the other group stays
+                  // until one of these replaces it.
+                  kindGroup={verdict}
+                  quote={note.quote}
+                  wholePair={!note.quote}
+                  saveLabel={t('dedup.answerNotes.saveChange')}
+                  onCancel={() => setEditing(null)}
+                  onSave={async (edit) => {
+                    await onEdit(note, edit);
+                    setEditing(null);
+                  }}
+                />
+              </li>
+            );
+          }
           return (
             <li
               key={note.id}
@@ -39,6 +109,18 @@ export function NotesToSave({
                   </p>
                 )}
               </div>
+              {onEdit && (
+                <button
+                  type="button"
+                  onClick={() => setEditing(note.id)}
+                  disabled={editing != null}
+                  aria-label={t('dedup.notes.edit')}
+                  title={t('dedup.notes.edit')}
+                  className="shrink-0 cursor-pointer rounded p-1 text-gray-400 hover:bg-gray-200 hover:text-gray-700 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                </button>
+              )}
               {onRemove && (
                 <button
                   type="button"

@@ -180,7 +180,10 @@ export default function Review({ mode = 'annotate' }: Readonly<{ mode?: ReviewMo
     Boolean(item && isDecided(item)),
   );
   const [confidence, setConfidence] = useState<number | null>(null);
-  const draft = usePairDraft(item?.item_id);
+  // What waits in this browser for the person's own answer (notes, flagged problems).
+  // Never in an admin's correction: an admin who also annotates this pair would
+  // otherwise save their annotator draft into the correction, under their admin name.
+  const draft = usePairDraft(correct ? undefined : item?.item_id);
   const savedNotes = useMemo(() => notesOf(item?.partner_payload), [item?.partner_payload]);
   const notes = useMemo(() => [...savedNotes, ...draft.notes], [savedNotes, draft.notes]);
   const [dialog, setDialog] = useState<CantAnswerStart | null>(null);
@@ -214,8 +217,9 @@ export default function Review({ mode = 'annotate' }: Readonly<{ mode?: ReviewMo
 
   const submit = useCallback(
     // `withAlso`: notes made along with this answer (the reason for "different"); `without`:
-    // notes removed while answering, left out even before the pair is read again.
-    async (fields: DecisionInput, withAlso: PairNote[] = [], without: string[] = []) => {
+    // notes removed while answering, left out even before the pair is read again; `edited`:
+    // notes changed while answering (an admin's correction), in place of the saved ones.
+    async (fields: DecisionInput, withAlso: PairNote[] = [], without: string[] = [], edited: PairNote[] = []) => {
       if (!item) return;
       const body: DecisionInput = {
         // What was flagged while the pair had no answer goes with the answer.
@@ -223,7 +227,12 @@ export default function Review({ mode = 'annotate' }: Readonly<{ mode?: ReviewMo
         ...fields,
         // Only "same" carries a preferred copy, so a stale one is dropped; notes stay.
         ...(fields.verdict
-          ? { partner_payload: withNotes(fields.partner_payload, [...notes, ...withAlso].filter((n) => !without.includes(n.id))) }
+          ? {
+              partner_payload: withNotes(
+                fields.partner_payload,
+                [...notes.map((n) => edited.find((e) => e.id === n.id) ?? n), ...withAlso].filter((n) => !without.includes(n.id)),
+              ),
+            }
           : {}),
         // Confidence only means something alongside a verdict.
         ...(fields.verdict && confidence != null ? { confidence } : {}),
@@ -290,6 +299,13 @@ export default function Review({ mode = 'annotate' }: Readonly<{ mode?: ReviewMo
       const recordingId = await storeRecording(edit.recording);
       return makeNote({ ...edit, target: 'both', voice_note_ids: recordingId ? [recordingId] : undefined });
     },
+    [storeRecording],
+  );
+
+  // One of the pair's notes after a change in an answer's box (an admin's correction):
+  // its passage stays where it was; a new recording is stored and added to it.
+  const reviseNote = useCallback(
+    async (note: PairNote, edit: NoteEdit) => editedNote(note, edit, await storeRecording(edit.recording)),
     [storeRecording],
   );
 
@@ -395,10 +411,12 @@ export default function Review({ mode = 'annotate' }: Readonly<{ mode?: ReviewMo
   const decide = useCallback(
     (verdict: 'same' | 'different') => {
       // Why the texts are different, or why the answer goes against both annotators.
-      const ask = askBeforeSaving(verdict, notes, bothSaid);
+      // An admin's correction always opens the answer's box, also when the verdict stays:
+      // that is where the notes going with it are fixed (the reason, its type).
+      const ask = correct && verdict === 'different' ? 'confirm-different' : askBeforeSaving(verdict, notes, bothSaid);
       // The last look at the reason is there to add notes: where none can be written
-      // (an admin's correction), "different" is saved at once, as before.
-      if (ask && !(ask === 'confirm-different' && (correct || locked))) {
+      // (a locked pair), "different" is saved at once, as before.
+      if (ask && !(ask === 'confirm-different' && locked)) {
         setAskReason(ask);
         return;
       }
@@ -427,14 +445,14 @@ export default function Review({ mode = 'annotate' }: Readonly<{ mode?: ReviewMo
   );
 
   const saveSame = useCallback(
-    (preferred: PreferredChoice, added: PairNote[], removed: string[]) =>
-      submit({ verdict: 'same', partner_payload: { preferred_mw_id: preferred } }, added, removed),
+    (preferred: PreferredChoice, added: PairNote[], removed: string[], edited: PairNote[]) =>
+      submit({ verdict: 'same', partner_payload: { preferred_mw_id: preferred } }, added, removed, edited),
     [submit],
   );
 
   const confirmDifferent = useCallback(
-    async (added: PairNote[], removed: string[]) => {
-      await submit({ verdict: 'different' }, added, removed);
+    async (added: PairNote[], removed: string[], edited: PairNote[]) => {
+      await submit({ verdict: 'different' }, added, removed, edited);
       setAskReason(null);
     },
     [submit],
@@ -459,10 +477,11 @@ export default function Review({ mode = 'annotate' }: Readonly<{ mode?: ReviewMo
   // An issue sits beside an answer (plan §5): before there is one, it waits for it.
   const saveDialog = useCallback(
     async (fields: DecisionInput) => {
-      if (answered || fields.verdict) await submit(fields);
+      // A correction keeps no draft: the server says a pair needs an answer first.
+      if (answered || fields.verdict || correct) await submit(fields);
       else draft.setIssues(fields.issues ?? []);
     },
-    [answered, submit, draft],
+    [answered, submit, draft, correct],
   );
 
   useEffect(() => {
@@ -524,6 +543,10 @@ export default function Review({ mode = 'annotate' }: Readonly<{ mode?: ReviewMo
   const issues = draft.issues.length > 0 ? draft.issues : (item.issues ?? []);
   const problems = issues.map((i) => issueLabel(i.kind));
   const canWriteNotes = !correct && !locked;
+  // In an admin's correction, notes are not written on the texts, but the answer's box
+  // can add, remove (and keep) the notes that go with the corrected answer. Closing it
+  // without saving drops what was written there: a correction keeps no draft.
+  const canAnswerNotes = canWriteNotes || correct;
   // The person's own notes on the pair (never the other annotator's: double review is
   // blind), behind the notes button here and in the full-text window.
   const notesContext = {
@@ -751,10 +774,12 @@ export default function Review({ mode = 'annotate' }: Readonly<{ mode?: ReviewMo
         b={cardB}
         current={item.verdict === 'same' ? preferred : undefined}
         onPick={saveSame}
-        onKeepNotes={keepNotes}
+        onKeepNotes={correct ? undefined : keepNotes}
         pairNotes={notes}
-        canRemoveNotes={canWriteNotes}
-        makeNote={canWriteNotes ? makeAnswerNote : undefined}
+        canRemoveNotes={canAnswerNotes}
+        correcting={correct}
+        makeNote={canAnswerNotes ? makeAnswerNote : undefined}
+        reviseNote={correct ? reviseNote : undefined}
       />
 
       <DifferentReasonDialog
@@ -762,10 +787,12 @@ export default function Review({ mode = 'annotate' }: Readonly<{ mode?: ReviewMo
         mode={reasonMode(askReason)}
         annotatorsSaid={bothSaid ?? undefined}
         pairNotes={notes}
-        canRemoveNotes={canWriteNotes}
+        canRemoveNotes={canAnswerNotes}
+        correcting={correct}
+        reviseNote={correct ? reviseNote : undefined}
         onConfirm={confirmDifferent}
-        onKeepNotes={keepNotes}
-        makeNote={canWriteNotes ? makeAnswerNote : undefined}
+        onKeepNotes={correct ? undefined : keepNotes}
+        makeNote={canAnswerNotes ? makeAnswerNote : undefined}
         onSave={saveReason}
         onCancel={() => setAskReason(null)}
       />

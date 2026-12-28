@@ -1,11 +1,12 @@
-import type { ReactNode } from 'react';
-import { AlertTriangle, CheckCircle2, CircleDashed, Gavel, Hourglass, Inbox, Users } from 'lucide-react';
+import { useId, useState, type ReactNode } from 'react';
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, CircleDashed, Gavel, Hourglass, Inbox, Users } from 'lucide-react';
 import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import type { AdminBatch, DoubleReviewCounts, ReviewMode, SyncHealth } from '../api/review';
 import { useAdminOverview, useDedupSettings, useUpdateReviewMode } from '../hooks/useReview';
-import { abstentionLabel, formatDateTime, formatNumber, issueLabel, resolutionLabel, verdictLabel } from '../utils';
+import { NOTE_KINDS, type NoteKind } from '../notes';
+import { abstentionLabel, answerLabel, formatDateTime, formatNumber, issueLabel, resolutionLabel, verdictLabel } from '../utils';
 import InfoTip from './InfoTip';
 import PeriodFilter from './PeriodFilter';
 import { usePeriod } from '../hooks/usePeriod';
@@ -63,10 +64,11 @@ export default function AdminOverview() {
             )}
           </Section>
 
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-            <Section title={t('dedup.admin.overview.section.finalAnswers')} className="mt-4" tip={t('dedup.admin.overview.section.finalAnswersTip')}>
-              <Counts rows={o.verdicts} label={verdictLabel} empty={t('dedup.admin.overview.noAnswers')} />
-            </Section>
+          <Section title={t('dedup.admin.overview.section.finalAnswers')} className="mt-4" tip={t('dedup.admin.overview.section.finalAnswersTip')}>
+            <FinalAnswers verdicts={o.verdicts} categories={o.verdict_categories ?? {}} />
+          </Section>
+
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             <Section title={t('dedup.admin.overview.section.couldntAnswer')} className="mt-4" tip={t('dedup.admin.overview.section.couldntAnswerTip')}>
               <Counts rows={o.abstention_reasons} label={abstentionLabel} empty={t('dedup.admin.overview.noneSoFar')} />
             </Section>
@@ -351,6 +353,204 @@ function Section({ title, tip, eyebrow, children, className = 'mt-6' }: Readonly
       </h2>
       {children}
     </section>
+  );
+}
+
+// Answers no longer offered, kept in the counts so the total still adds up.
+const OLDER_VERDICTS = ['contains', 'part_of', 'source_dup'];
+const CURRENT_VERDICTS = ['same', 'different', 'not_sure'];
+
+/** The final answers: the three current ones and older answer types as one line, beside
+ * a panel each for Same and Different showing their pairs' note categories. */
+function FinalAnswers({
+  verdicts,
+  categories,
+}: Readonly<{ verdicts: Record<string, number>; categories: Partial<Record<'same' | 'different', Record<string, number>>> }>) {
+  const { t } = useTranslation();
+  const total = Object.values(verdicts).reduce((a, n) => a + n, 0);
+  if (total === 0) return <p className="text-sm text-gray-500">{t('dedup.admin.overview.noAnswers')}</p>;
+  // Anything else the server counts goes with the older answers, so nothing is lost.
+  const olderKeys = Object.keys(verdicts).filter((k) => !CURRENT_VERDICTS.includes(k));
+  const older = olderKeys.reduce((a, k) => a + verdicts[k], 0);
+  const olderSplit = [...OLDER_VERDICTS, ...olderKeys.filter((k) => !OLDER_VERDICTS.includes(k))]
+    .filter((k) => verdicts[k])
+    .map((k) => `${verdictLabel(k)}: ${formatNumber(verdicts[k])}`)
+    .join(' · ');
+  const rows = [
+    ...CURRENT_VERDICTS.map((k) => ({ key: k, label: answerLabel(k), n: verdicts[k] ?? 0, split: undefined as string | undefined })),
+    ...(older > 0 ? [{ key: '_older', label: t('dedup.admin.overview.olderAnswers'), n: older, split: olderSplit }] : []),
+  ];
+  return (
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+      <ul className="space-y-3">
+        {rows.map((r) => (
+          <li key={r.key}>
+            <BarRow label={r.label} n={r.n} of={total} />
+            {r.split && <p className="mt-1 text-xs text-gray-500">{r.split}</p>}
+          </li>
+        ))}
+      </ul>
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <CategoryPanel verdict="same" pairs={verdicts.same ?? 0} rows={categories.same ?? {}} />
+        <CategoryPanel verdict="different" pairs={verdicts.different ?? 0} rows={categories.different ?? {}} />
+      </div>
+    </div>
+  );
+}
+
+// One hue per answer, as on the Same / Different buttons: darker for pairs with a
+// category, lighter for notes without one, gray for no notes.
+const HUE = {
+  same: { dot: 'bg-green-600', strong: 'bg-green-600', light: 'bg-green-200' },
+  different: { dot: 'bg-red-600', strong: 'bg-red-600', light: 'bg-red-200' },
+} as const;
+
+/** One answer's pairs: how many have notes with a category, notes without one, or no
+ * notes (one bar split in three, the three adding up to the pairs), and behind a
+ * "Categories" button every category of the answer with how many pairs have it. */
+function CategoryPanel({ verdict, pairs, rows }: Readonly<{ verdict: 'same' | 'different'; pairs: number; rows: Record<string, number> }>) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const hue = HUE[verdict];
+  const withCategory = rows._with_category ?? 0;
+  const parts = [
+    { key: 'with', n: withCategory, color: hue.strong, label: t('dedup.admin.overview.withCategory'), tip: t('dedup.admin.overview.withCategoryTip') },
+    { key: 'without', n: rows._no_category ?? 0, color: hue.light, label: t('dedup.admin.overview.noCategory'), tip: t('dedup.admin.overview.noCategoryTip') },
+    { key: 'none', n: rows._no_notes ?? 0, color: 'bg-gray-200', label: t('dedup.admin.overview.noNotes'), tip: t('dedup.admin.overview.noNotesTip') },
+  ];
+  // Every category of this answer, chosen or not, most chosen first; then, apart, any of
+  // the other answer's categories found on these pairs (a note on a selected passage can
+  // have either group's).
+  const own = (NOTE_KINDS[verdict] as readonly string[]).map((k) => [k, rows[k] ?? 0] as const).sort((a, b) => b[1] - a[1]);
+  const others = Object.entries(rows)
+    .filter(([k]) => !k.startsWith('_') && !(NOTE_KINDS[verdict] as readonly string[]).includes(k))
+    .sort((a, b) => b[1] - a[1]);
+  // Of this answer's own categories: the other answer's ones are not on its list.
+  const used = own.filter(([, n]) => n > 0).length;
+  const listId = useId();
+
+  return (
+    <div className="rounded-lg border border-gray-200 p-4">
+      <div className="flex items-baseline justify-between gap-2">
+        <h3 className="flex items-center gap-2 text-sm font-semibold text-gray-900">
+          <span className={`h-2.5 w-2.5 rounded-full ${hue.dot}`} aria-hidden />
+          {answerLabel(verdict)}
+        </h3>
+        <span className="text-xs tabular-nums text-gray-500">{t('dedup.admin.overview.pairs', { count: pairs, n: formatNumber(pairs) })}</span>
+      </div>
+
+      {pairs === 0 ? (
+        <p className="mt-3 text-sm text-gray-500">{t('dedup.admin.overview.noneSoFar')}</p>
+      ) : (
+        <>
+          <div className="mt-3 flex h-2.5 gap-0.5 overflow-hidden rounded-full bg-gray-100" role="img" aria-label={parts.map((p) => `${p.label}: ${p.n}`).join(', ')}>
+            {parts.filter((p) => p.n > 0).map((p) => (
+              <span key={p.key} className={`h-full ${p.color}`} style={{ width: `${(p.n / pairs) * 100}%` }} title={`${p.label}: ${formatNumber(p.n)}`} />
+            ))}
+          </div>
+          <ul className="mt-3 space-y-1.5 text-xs">
+            {parts.map((p) => (
+              <li key={p.key} className="flex items-center justify-between gap-3">
+                <span className="inline-flex items-center gap-2 text-gray-700">
+                  <span className={`h-2.5 w-2.5 rounded-sm ${p.color}`} aria-hidden />
+                  {p.label}
+                  <InfoTip text={p.tip} />
+                </span>
+                <span className="tabular-nums text-gray-900">
+                  {formatNumber(p.n)} <span className="text-gray-400">({formatShare((p.n / pairs) * 100)})</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+
+          <div className="mt-3 border-t border-gray-100 pt-2">
+            <button
+              type="button"
+              onClick={() => setOpen((o) => !o)}
+              aria-expanded={open}
+              aria-controls={listId}
+              className="flex w-full cursor-pointer items-center justify-between gap-2 rounded px-1 py-1.5 text-left text-sm font-medium text-gray-800 hover:bg-gray-50"
+            >
+              <span className="inline-flex items-center gap-1.5">
+                {open ? <ChevronDown className="h-4 w-4 text-gray-500" /> : <ChevronRight className="h-4 w-4 text-gray-500" />}
+                {t('dedup.admin.overview.categories')}
+              </span>
+              <span className="text-xs font-normal text-gray-500">{t('dedup.admin.overview.categoriesUsed', { used, total: own.length })}</span>
+            </button>
+            {open && (
+              <div id={listId} className="mt-2">
+                <p className="mb-3 text-xs text-gray-500">{t('dedup.admin.overview.categoryShare', { count: withCategory, n: formatNumber(withCategory) })}</p>
+                <KindBars kinds={own} verdict={verdict} of={withCategory} color={hue.strong} />
+                {others.length > 0 && (
+                  <div className="mt-4 border-t border-dashed border-gray-200 pt-3">
+                    <h4 className="mb-2 flex items-center gap-1 text-xs font-medium text-gray-700">
+                      {t(`dedup.admin.overview.otherHeading.${verdict}`)}
+                      <InfoTip text={t(`dedup.admin.overview.otherTip.${verdict}`)} />
+                    </h4>
+                    <KindBars kinds={others} verdict={verdict} of={withCategory} color="bg-gray-400" />
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Categories as bars, each as long as its share of `of` (63% fills 63% of the line). */
+function KindBars({ kinds, verdict, of, color }: Readonly<{ kinds: (readonly [string, number])[]; verdict: 'same' | 'different'; of: number; color: string }>) {
+  const { t } = useTranslation();
+  return (
+    <ul className="space-y-2.5">
+      {kinds.map(([k, n]) => {
+        const share = of > 0 ? (n / of) * 100 : 0;
+        const other = !(NOTE_KINDS[verdict] as readonly string[]).includes(k);
+        const name = shortKindLabel(t(`dedup.notes.kind.options.${k as NoteKind}.label`, { defaultValue: k }), verdict, other);
+        return (
+          <li key={k}>
+            <div className="flex items-baseline justify-between gap-3 text-xs">
+              <span className={n === 0 ? 'text-gray-500' : 'text-gray-800'}>{name}</span>
+              <span className={`shrink-0 tabular-nums ${n === 0 ? 'text-gray-400' : 'text-gray-900'}`}>
+                {formatNumber(n)} {n > 0 && <span className="text-gray-400">({formatShare(share)})</span>}
+              </span>
+            </div>
+            <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-gray-100">
+              {n > 0 && <span className={`block h-full rounded-full ${color}`} style={{ width: `${Math.max(share, 1)}%` }} />}
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** "Different (commentary)" -> "Commentary" inside the Different panel, where the
+ * answer is already the heading. Other labels as they are. */
+function shortKindLabel(label: string, verdict: 'same' | 'different', other: boolean): string {
+  if (verdict !== 'different' || other) return label;
+  const inner = /^[^(]+\((.+)\)\s*$/.exec(label)?.[1];
+  return inner ? inner.charAt(0).toUpperCase() + inner.slice(1) : label;
+}
+
+/** A share as "12%", and "<1%" for a share too small to round to 1. */
+const formatShare = (pct: number) => (pct > 0 && pct < 1 ? '<1%' : `${formatNumber(Math.round(pct))}%`);
+
+function BarRow({ label, n, of }: Readonly<{ label: ReactNode; n: number; of: number }>) {
+  const share = of > 0 ? (n / of) * 100 : 0;
+  return (
+    <>
+      <div className="flex justify-between gap-3 text-sm">
+        <span className="min-w-0 text-gray-700">{label}</span>
+        <span className="shrink-0 tabular-nums text-gray-900">
+          {formatNumber(n)} <span className="text-xs text-gray-400">({formatNumber(Math.round(share))}%)</span>
+        </span>
+      </div>
+      <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-gray-100">
+        <span className="block h-full rounded-full bg-gray-700" style={{ width: `${Math.min(share, 100)}%` }} />
+      </div>
+    </>
   );
 }
 

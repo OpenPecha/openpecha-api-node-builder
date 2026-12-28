@@ -1862,6 +1862,7 @@
       "reasonNeeded": "A “Different” answer needs a reason. Add a note with a “Different because…” type and a sentence.",
       "keep": "Keep",
       "noteNeeded": "Save needs at least one note that fits this answer. Keep one above or add one.",
+      "saveChange": "Use this change",
       "removedAgainst": {"same": "Removed: marked “Different because…”, which doesn't fit Same.", "different": "Removed: marked “Same, but…”, which doesn't fit Different."}
     }
   },

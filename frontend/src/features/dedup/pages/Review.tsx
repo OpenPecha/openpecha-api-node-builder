@@ -214,8 +214,9 @@ export default function Review({ mode = 'annotate' }: Readonly<{ mode?: ReviewMo
 
   const submit = useCallback(
     // `withAlso`: notes made along with this answer (the reason for "different"); `without`:
-    // notes removed while answering, left out even before the pair is read again.
-    async (fields: DecisionInput, withAlso: PairNote[] = [], without: string[] = []) => {
+    // notes removed while answering, left out even before the pair is read again; `edited`:
+    // notes changed while answering (an admin's correction), in place of the saved ones.
+    async (fields: DecisionInput, withAlso: PairNote[] = [], without: string[] = [], edited: PairNote[] = []) => {
       if (!item) return;
       const body: DecisionInput = {
         // What was flagged while the pair had no answer goes with the answer.
@@ -223,7 +224,12 @@ export default function Review({ mode = 'annotate' }: Readonly<{ mode?: ReviewMo
         ...fields,
         // Only "same" carries a preferred copy, so a stale one is dropped; notes stay.
         ...(fields.verdict
-          ? { partner_payload: withNotes(fields.partner_payload, [...notes, ...withAlso].filter((n) => !without.includes(n.id))) }
+          ? {
+              partner_payload: withNotes(
+                fields.partner_payload,
+                [...notes.map((n) => edited.find((e) => e.id === n.id) ?? n), ...withAlso].filter((n) => !without.includes(n.id)),
+              ),
+            }
           : {}),
         // Confidence only means something alongside a verdict.
         ...(fields.verdict && confidence != null ? { confidence } : {}),
@@ -290,6 +296,13 @@ export default function Review({ mode = 'annotate' }: Readonly<{ mode?: ReviewMo
       const recordingId = await storeRecording(edit.recording);
       return makeNote({ ...edit, target: 'both', voice_note_ids: recordingId ? [recordingId] : undefined });
     },
+    [storeRecording],
+  );
+
+  // One of the pair's notes after a change in an answer's box (an admin's correction):
+  // its passage stays where it was; a new recording is stored and added to it.
+  const reviseNote = useCallback(
+    async (note: PairNote, edit: NoteEdit) => editedNote(note, edit, await storeRecording(edit.recording)),
     [storeRecording],
   );
 
@@ -429,14 +442,14 @@ export default function Review({ mode = 'annotate' }: Readonly<{ mode?: ReviewMo
   );
 
   const saveSame = useCallback(
-    (preferred: PreferredChoice, added: PairNote[], removed: string[]) =>
-      submit({ verdict: 'same', partner_payload: { preferred_mw_id: preferred } }, added, removed),
+    (preferred: PreferredChoice, added: PairNote[], removed: string[], edited: PairNote[]) =>
+      submit({ verdict: 'same', partner_payload: { preferred_mw_id: preferred } }, added, removed, edited),
     [submit],
   );
 
   const confirmDifferent = useCallback(
-    async (added: PairNote[], removed: string[]) => {
-      await submit({ verdict: 'different' }, added, removed);
+    async (added: PairNote[], removed: string[], edited: PairNote[]) => {
+      await submit({ verdict: 'different' }, added, removed, edited);
       setAskReason(null);
     },
     [submit],
@@ -762,6 +775,7 @@ export default function Review({ mode = 'annotate' }: Readonly<{ mode?: ReviewMo
         canRemoveNotes={canAnswerNotes}
         correcting={correct}
         makeNote={canAnswerNotes ? makeAnswerNote : undefined}
+        reviseNote={correct ? reviseNote : undefined}
       />
 
       <DifferentReasonDialog
@@ -771,6 +785,7 @@ export default function Review({ mode = 'annotate' }: Readonly<{ mode?: ReviewMo
         pairNotes={notes}
         canRemoveNotes={canAnswerNotes}
         correcting={correct}
+        reviseNote={correct ? reviseNote : undefined}
         onConfirm={confirmDifferent}
         onKeepNotes={correct ? undefined : keepNotes}
         makeNote={canAnswerNotes ? makeAnswerNote : undefined}

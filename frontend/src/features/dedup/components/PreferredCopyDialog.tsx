@@ -28,8 +28,9 @@ type Props = {
   a: WitnessCard;
   b: WitnessCard;
   current?: PreferredChoice;
-  /** `notes`: written here, saved with the answer; `removed`: the pair's notes removed here. */
-  onPick: (mwId: PreferredChoice, notes: PairNote[], removed: string[]) => Promise<void>;
+  /** `notes`: written here, saved with the answer; `removed`: the pair's notes removed here;
+   * `edited`: the pair's notes changed here (an admin's correction), in their new form. */
+  onPick: (mwId: PreferredChoice, notes: PairNote[], removed: string[], edited: PairNote[]) => Promise<void>;
   /** The person's notes already on the pair, saved with the answer: shown before it. */
   pairNotes?: PairNote[];
   /** Whether `pairNotes` can be removed here: a removal takes effect with the answer, so
@@ -41,6 +42,8 @@ type Props = {
   correcting?: boolean;
   /** Left out where notes cannot be written. */
   makeNote?: (edit: NoteEdit) => Promise<PairNote>;
+  /** An admin's correction: one of the pair's notes after a change made here. */
+  reviseNote?: (note: PairNote, edit: NoteEdit) => Promise<PairNote>;
   /** Closed without picking: the notes written here are kept on the pair, not lost. */
   onKeepNotes?: (notes: PairNote[]) => void;
 };
@@ -53,6 +56,7 @@ export default function PreferredCopyDialog({
   current,
   onPick,
   makeNote,
+  reviseNote,
   onKeepNotes,
   pairNotes = [],
   canRemoveNotes = false,
@@ -64,13 +68,18 @@ export default function PreferredCopyDialog({
   // The pair's notes removed here: left out of the answer when it is saved; closing
   // without answering keeps them.
   const [removed, setRemoved] = useState<string[]>([]);
+  // The pair's notes changed here, by id: saved with the answer, dropped on closing.
+  const [edited, setEdited] = useState<Record<string, PairNote>>({});
   useEffect(() => {
-    if (open) setRemoved(correcting ? againstIds(pairNotes, 'same') : []);
+    if (!open) return;
+    setEdited({});
+    setRemoved(correcting ? againstIds(pairNotes, 'same') : []);
     // Only on opening: what the admin keeps or removes afterwards stays.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
   const remove = canRemoveNotes ? (id: string) => setRemoved((r) => [...r, id]) : undefined;
-  const kept = pairNotes.filter((n) => !removed.includes(n.id));
+  const shown = pairNotes.map((n) => edited[n.id] ?? n);
+  const kept = shown.filter((n) => !removed.includes(n.id));
   // A note saying why the texts are different cannot go with "Same": it must be removed
   // first, or the answer changed. Only where it can be removed (not in an admin's
   // correction, where the warning on the note is all there is).
@@ -78,7 +87,10 @@ export default function PreferredCopyDialog({
   const contradicted = canRemoveNotes && !correcting && kept.some((n) => goesAgainst(n, 'same'));
   // While a note is being written, a copy cannot be picked: it would save the answer
   // without it.
-  const [writing, setWriting] = useState(false);
+  const [writingNew, setWriting] = useState(false);
+  // Changing one of the pair's notes counts as writing too.
+  const [changing, setChanging] = useState(false);
+  const writing = writingNew || changing;
   useEffect(() => {
     if (open) setNotes([]);
   }, [open]);
@@ -97,7 +109,7 @@ export default function PreferredCopyDialog({
     if (blocked) return;
     setBusy(true);
     try {
-      await onPick(mwId, notes, removed);
+      await onPick(mwId, notes, removed, Object.values(edited));
       onOpenChange(false);
     } catch {
       // The caller already reported the error; keep the dialog open to retry.
@@ -121,7 +133,7 @@ export default function PreferredCopyDialog({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, a.mw_id, b.mw_id, blocked, writing, notes, removed]);
+  }, [open, a.mw_id, b.mw_id, blocked, writing, notes, removed, edited]);
 
   return (
     <Dialog open={open} onOpenChange={(next) => (next ? onOpenChange(true) : close())}>
@@ -133,11 +145,16 @@ export default function PreferredCopyDialog({
 
         {correcting ? (
           <NotesToSave
-            notes={pairNotes}
+            notes={shown}
             verdict="same"
             onRemove={remove}
             removed={removed}
             onKeep={(id) => setRemoved((r) => r.filter((x) => x !== id))}
+            onEdit={reviseNote ? async (note, change) => {
+              const next = await reviseNote(note, change);
+              setEdited((e) => ({ ...e, [note.id]: next }));
+            } : undefined}
+            onWriting={setChanging}
           />
         ) : (
           <NotesToSave notes={kept} verdict="same" onRemove={remove} />

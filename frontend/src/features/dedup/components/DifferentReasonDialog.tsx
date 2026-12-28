@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { givesReason, KEEPS_ESCAPE, type NoteEdit, type PairNote } from '../notes';
+import { againstIds, givesReason, KEEPS_ESCAPE, type NoteEdit, type PairNote } from '../notes';
 import { answerLabel } from '../utils';
 import AnswerNotes, { NotesToSave } from './AnswerNotes';
 import { NoteForm } from './PairNotes';
@@ -20,6 +20,7 @@ export default function DifferentReasonDialog({
   annotatorsSaid,
   pairNotes = [],
   canRemoveNotes = false,
+  correcting = false,
   onSave,
   onConfirm,
   makeNote,
@@ -34,6 +35,9 @@ export default function DifferentReasonDialog({
   /** Whether `pairNotes` can be removed here: a removal takes effect with the answer, so
    * closing without answering keeps every note. */
   canRemoveNotes?: boolean;
+  /** An admin's correction: notes whose type goes against "different" start removed,
+   * listed struck through so they can be kept. */
+  correcting?: boolean;
   onSave: (reason: NoteEdit) => Promise<void>;
   /** `confirm`: saves "different", with the notes written here, without those removed here. */
   onConfirm?: (notes: PairNote[], removed: string[]) => Promise<void>;
@@ -51,8 +55,10 @@ export default function DifferentReasonDialog({
   useEffect(() => {
     if (open) {
       setNotes([]);
-      setRemoved([]);
+      setRemoved(correcting ? againstIds(pairNotes, 'different') : []);
     }
+    // Only on opening: what the admin keeps or removes afterwards stays.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
   const remove = canRemoveNotes ? (id: string) => setRemoved((r) => [...r, id]) : undefined;
   // Closed without saving: notes written here are kept on the pair, not lost.
@@ -102,7 +108,17 @@ export default function DifferentReasonDialog({
         )}
         {open && mode === 'confirm' && (
           <>
-            <NotesToSave notes={kept} verdict="different" onRemove={remove} />
+            {correcting ? (
+              <NotesToSave
+                notes={pairNotes}
+                verdict="different"
+                onRemove={remove}
+                removed={removed}
+                onKeep={(id) => setRemoved((r) => r.filter((x) => x !== id))}
+              />
+            ) : (
+              <NotesToSave notes={kept} verdict="different" onRemove={remove} />
+            )}
             {!reasonLeft && <p className="text-xs font-medium text-red-700">{t('dedup.answerNotes.reasonNeeded')}</p>}
             {makeNote && <AnswerNotes notes={notes} group="different" onChange={setNotes} makeNote={makeNote} onWriting={setWriting} />}
             {writing && <p className="text-xs text-amber-700">{t('dedup.answerNotes.finishFirst')}</p>}

@@ -395,10 +395,12 @@ export default function Review({ mode = 'annotate' }: Readonly<{ mode?: ReviewMo
   const decide = useCallback(
     (verdict: 'same' | 'different') => {
       // Why the texts are different, or why the answer goes against both annotators.
-      const ask = askBeforeSaving(verdict, notes, bothSaid);
+      // An admin's correction always opens the answer's box, also when the verdict stays:
+      // that is where the notes going with it are fixed (the reason, its type).
+      const ask = correct && verdict === 'different' ? 'confirm-different' : askBeforeSaving(verdict, notes, bothSaid);
       // The last look at the reason is there to add notes: where none can be written
-      // (an admin's correction), "different" is saved at once, as before.
-      if (ask && !(ask === 'confirm-different' && (correct || locked))) {
+      // (a locked pair), "different" is saved at once, as before.
+      if (ask && !(ask === 'confirm-different' && locked)) {
         setAskReason(ask);
         return;
       }
@@ -524,6 +526,10 @@ export default function Review({ mode = 'annotate' }: Readonly<{ mode?: ReviewMo
   const issues = draft.issues.length > 0 ? draft.issues : (item.issues ?? []);
   const problems = issues.map((i) => issueLabel(i.kind));
   const canWriteNotes = !correct && !locked;
+  // In an admin's correction, notes are not written on the texts, but the answer's box
+  // can add, remove (and keep) the notes that go with the corrected answer. Closing it
+  // without saving drops what was written there: a correction keeps no draft.
+  const canAnswerNotes = canWriteNotes || correct;
   // The person's own notes on the pair (never the other annotator's: double review is
   // blind), behind the notes button here and in the full-text window.
   const notesContext = {
@@ -751,10 +757,11 @@ export default function Review({ mode = 'annotate' }: Readonly<{ mode?: ReviewMo
         b={cardB}
         current={item.verdict === 'same' ? preferred : undefined}
         onPick={saveSame}
-        onKeepNotes={keepNotes}
+        onKeepNotes={correct ? undefined : keepNotes}
         pairNotes={notes}
-        canRemoveNotes={canWriteNotes}
-        makeNote={canWriteNotes ? makeAnswerNote : undefined}
+        canRemoveNotes={canAnswerNotes}
+        correcting={correct}
+        makeNote={canAnswerNotes ? makeAnswerNote : undefined}
       />
 
       <DifferentReasonDialog
@@ -762,10 +769,11 @@ export default function Review({ mode = 'annotate' }: Readonly<{ mode?: ReviewMo
         mode={reasonMode(askReason)}
         annotatorsSaid={bothSaid ?? undefined}
         pairNotes={notes}
-        canRemoveNotes={canWriteNotes}
+        canRemoveNotes={canAnswerNotes}
+        correcting={correct}
         onConfirm={confirmDifferent}
-        onKeepNotes={keepNotes}
-        makeNote={canWriteNotes ? makeAnswerNote : undefined}
+        onKeepNotes={correct ? undefined : keepNotes}
+        makeNote={canAnswerNotes ? makeAnswerNote : undefined}
         onSave={saveReason}
         onCancel={() => setAskReason(null)}
       />

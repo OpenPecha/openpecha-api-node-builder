@@ -10,7 +10,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import type { WitnessCard } from '../api/review';
-import { goesAgainst, KEEPS_ESCAPE, type NoteEdit, type PairNote } from '../notes';
+import { againstIds, correctionHasNote, goesAgainst, KEEPS_ESCAPE, type NoteEdit, type PairNote } from '../notes';
 import { formatNumber } from '../utils';
 import AnswerNotes, { NotesToSave } from './AnswerNotes';
 import { SourceBadge } from './SourceBadge';
@@ -35,6 +35,10 @@ type Props = {
   /** Whether `pairNotes` can be removed here: a removal takes effect with the answer, so
    * closing without answering keeps every note. */
   canRemoveNotes?: boolean;
+  /** An admin's correction: notes whose type goes against "same" start removed (listed
+   * struck through, so they can be kept), and a copy can only be picked once at least
+   * one note that fits "same" goes with the answer. */
+  correcting?: boolean;
   /** Left out where notes cannot be written. */
   makeNote?: (edit: NoteEdit) => Promise<PairNote>;
   /** Closed without picking: the notes written here are kept on the pair, not lost. */
@@ -52,6 +56,7 @@ export default function PreferredCopyDialog({
   onKeepNotes,
   pairNotes = [],
   canRemoveNotes = false,
+  correcting = false,
 }: Readonly<Props>) {
   const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
@@ -60,20 +65,26 @@ export default function PreferredCopyDialog({
   // without answering keeps them.
   const [removed, setRemoved] = useState<string[]>([]);
   useEffect(() => {
-    if (open) setRemoved([]);
+    if (open) setRemoved(correcting ? againstIds(pairNotes, 'same') : []);
+    // Only on opening: what the admin keeps or removes afterwards stays.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
   const remove = canRemoveNotes ? (id: string) => setRemoved((r) => [...r, id]) : undefined;
   const kept = pairNotes.filter((n) => !removed.includes(n.id));
   // A note saying why the texts are different cannot go with "Same": it must be removed
   // first, or the answer changed. Only where it can be removed (not in an admin's
   // correction, where the warning on the note is all there is).
-  const contradicted = canRemoveNotes && kept.some((n) => goesAgainst(n, 'same'));
+  // An admin may keep such a note on purpose: it is pointed out, but does not block.
+  const contradicted = canRemoveNotes && !correcting && kept.some((n) => goesAgainst(n, 'same'));
   // While a note is being written, a copy cannot be picked: it would save the answer
   // without it.
   const [writing, setWriting] = useState(false);
   useEffect(() => {
     if (open) setNotes([]);
   }, [open]);
+  // An admin's correction needs a note that fits "same", kept or written here.
+  const noteMissing = correcting && !correctionHasNote([...kept, ...notes], 'same');
+  const blocked = busy || writing || contradicted || noteMissing;
   // Closed without an answer (Cancel, ×, Esc, a click outside).
   const close = () => {
     if (busy) return;
@@ -83,7 +94,7 @@ export default function PreferredCopyDialog({
   };
 
   const pick = async (mwId: PreferredChoice) => {
-    if (busy || writing || contradicted) return;
+    if (blocked) return;
     setBusy(true);
     try {
       await onPick(mwId, notes, removed);
@@ -110,7 +121,7 @@ export default function PreferredCopyDialog({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, a.mw_id, b.mw_id, busy, writing, notes, removed, contradicted]);
+  }, [open, a.mw_id, b.mw_id, blocked, writing, notes, removed]);
 
   return (
     <Dialog open={open} onOpenChange={(next) => (next ? onOpenChange(true) : close())}>
@@ -120,7 +131,17 @@ export default function PreferredCopyDialog({
           <DialogDescription>{t('dedup.preferred.description')}</DialogDescription>
         </DialogHeader>
 
-        <NotesToSave notes={kept} verdict="same" onRemove={remove} />
+        {correcting ? (
+          <NotesToSave
+            notes={pairNotes}
+            verdict="same"
+            onRemove={remove}
+            removed={removed}
+            onKeep={(id) => setRemoved((r) => r.filter((x) => x !== id))}
+          />
+        ) : (
+          <NotesToSave notes={kept} verdict="same" onRemove={remove} />
+        )}
         {contradicted && (
           <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm font-medium text-red-800">
             {t('dedup.answerNotes.sameBlocked')}
@@ -128,15 +149,16 @@ export default function PreferredCopyDialog({
         )}
         {makeNote && <AnswerNotes notes={notes} group="same" onChange={setNotes} makeNote={makeNote} onWriting={setWriting} />}
         {writing && <p className="text-xs text-amber-700">{t('dedup.answerNotes.finishFirst')}</p>}
+        {noteMissing && !writing && <p className="text-xs font-medium text-red-700">{t('dedup.answerNotes.noteNeeded')}</p>}
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <CopyOption tag="A" card={a} selected={current === a.mw_id} disabled={busy || writing || contradicted} onClick={() => pick(a.mw_id)} />
-          <CopyOption tag="B" card={b} selected={current === b.mw_id} disabled={busy || writing || contradicted} onClick={() => pick(b.mw_id)} />
+          <CopyOption tag="A" card={a} selected={current === a.mw_id} disabled={blocked} onClick={() => pick(a.mw_id)} />
+          <CopyOption tag="B" card={b} selected={current === b.mw_id} disabled={blocked} onClick={() => pick(b.mw_id)} />
         </div>
 
         <button
           onClick={() => pick(null)}
-          disabled={busy || writing || contradicted}
+          disabled={blocked}
           className={`flex w-full cursor-pointer items-center justify-between rounded-lg border px-4 py-3 text-left text-sm transition-colors disabled:cursor-wait disabled:opacity-60 ${
             current === null ? 'border-gray-800 bg-gray-50' : 'border-gray-200 hover:border-gray-400 hover:bg-gray-50'
           }`}

@@ -75,6 +75,18 @@ export function goesAgainst(note: NoteDetails, verdict: 'same' | 'different'): b
   return kindsOf(note).some((k) => other.includes(k));
 }
 
+/** Whether an admin's correction to `verdict` may be saved with `notes`: at least one
+ * note fits the answer. For "different" that is a reason (a "different because…" type
+ * with a sentence); for "same", any note whose type does not go against it. */
+export function correctionHasNote(notes: PairNote[], verdict: 'same' | 'different'): boolean {
+  return verdict === 'different' ? givesReason(notes) : notes.some((n) => !goesAgainst(n, 'same'));
+}
+
+/** The ids of `notes` whose type goes against `verdict`: left out of an admin's
+ * correction unless kept. */
+export const againstIds = (notes: PairNote[], verdict: 'same' | 'different') =>
+  notes.filter((n) => goesAgainst(n, verdict)).map((n) => n.id);
+
 /** A note's types, in the order chosen. Older notes hold one, as `kind`. */
 export function kindsOf(note: NoteDetails): NoteKind[] {
   if (note.kinds?.length) return note.kinds;

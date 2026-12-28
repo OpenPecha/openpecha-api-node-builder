@@ -82,10 +82,11 @@ def _in_period(t: Optional[datetime], since: Optional[datetime], until: Optional
     return t is not None and (since is None or t >= since) and (until is None or t < until)
 
 
-# In a verdict's category counts: pairs with no notes at all, and pairs whose notes have
-# no category.
+# In a verdict's category counts: pairs with no notes at all, pairs whose notes have no
+# category, and pairs with at least one category (each counted once).
 NO_NOTES = "_no_notes"
 NO_CATEGORY = "_no_category"
+WITH_CATEGORY = "_with_category"
 
 
 def verdict_categories(decisions: list[DedupDecision]) -> dict[str, dict[str, int]]:
@@ -105,6 +106,7 @@ def verdict_categories(decisions: list[DedupDecision]) -> dict[str, dict[str, in
                 kinds.add(n["kind"])
         if kinds:
             out[d.verdict].update(kinds)
+            out[d.verdict][WITH_CATEGORY] += 1
         else:
             out[d.verdict][NO_CATEGORY if notes else NO_NOTES] += 1
     return {v: dict(c) for v, c in out.items()}

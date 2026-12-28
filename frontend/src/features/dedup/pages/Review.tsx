@@ -180,7 +180,10 @@ export default function Review({ mode = 'annotate' }: Readonly<{ mode?: ReviewMo
     Boolean(item && isDecided(item)),
   );
   const [confidence, setConfidence] = useState<number | null>(null);
-  const draft = usePairDraft(item?.item_id);
+  // What waits in this browser for the person's own answer (notes, flagged problems).
+  // Never in an admin's correction: an admin who also annotates this pair would
+  // otherwise save their annotator draft into the correction, under their admin name.
+  const draft = usePairDraft(correct ? undefined : item?.item_id);
   const savedNotes = useMemo(() => notesOf(item?.partner_payload), [item?.partner_payload]);
   const notes = useMemo(() => [...savedNotes, ...draft.notes], [savedNotes, draft.notes]);
   const [dialog, setDialog] = useState<CantAnswerStart | null>(null);
@@ -474,10 +477,11 @@ export default function Review({ mode = 'annotate' }: Readonly<{ mode?: ReviewMo
   // An issue sits beside an answer (plan §5): before there is one, it waits for it.
   const saveDialog = useCallback(
     async (fields: DecisionInput) => {
-      if (answered || fields.verdict) await submit(fields);
+      // A correction keeps no draft: the server says a pair needs an answer first.
+      if (answered || fields.verdict || correct) await submit(fields);
       else draft.setIssues(fields.issues ?? []);
     },
-    [answered, submit, draft],
+    [answered, submit, draft, correct],
   );
 
   useEffect(() => {

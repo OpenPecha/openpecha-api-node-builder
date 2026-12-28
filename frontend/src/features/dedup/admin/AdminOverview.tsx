@@ -5,7 +5,8 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import type { AdminBatch, DoubleReviewCounts, ReviewMode, SyncHealth } from '../api/review';
 import { useAdminOverview, useDedupSettings, useUpdateReviewMode } from '../hooks/useReview';
-import { abstentionLabel, formatDateTime, formatNumber, issueLabel, resolutionLabel, verdictLabel } from '../utils';
+import { NOTE_KINDS, type NoteKind } from '../notes';
+import { abstentionLabel, answerLabel, formatDateTime, formatNumber, issueLabel, resolutionLabel, verdictLabel } from '../utils';
 import InfoTip from './InfoTip';
 import PeriodFilter from './PeriodFilter';
 import { usePeriod } from '../hooks/usePeriod';
@@ -63,10 +64,11 @@ export default function AdminOverview() {
             )}
           </Section>
 
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-            <Section title={t('dedup.admin.overview.section.finalAnswers')} className="mt-4" tip={t('dedup.admin.overview.section.finalAnswersTip')}>
-              <Counts rows={o.verdicts} label={verdictLabel} empty={t('dedup.admin.overview.noAnswers')} />
-            </Section>
+          <Section title={t('dedup.admin.overview.section.finalAnswers')} className="mt-4" tip={t('dedup.admin.overview.section.finalAnswersTip')}>
+            <FinalAnswers verdicts={o.verdicts} categories={o.verdict_categories ?? {}} />
+          </Section>
+
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             <Section title={t('dedup.admin.overview.section.couldntAnswer')} className="mt-4" tip={t('dedup.admin.overview.section.couldntAnswerTip')}>
               <Counts rows={o.abstention_reasons} label={abstentionLabel} empty={t('dedup.admin.overview.noneSoFar')} />
             </Section>
@@ -351,6 +353,109 @@ function Section({ title, tip, eyebrow, children, className = 'mt-6' }: Readonly
       </h2>
       {children}
     </section>
+  );
+}
+
+// Answers no longer offered, kept in the counts so the total still adds up.
+const OLDER_VERDICTS = ['contains', 'part_of', 'source_dup'];
+const CURRENT_VERDICTS = ['same', 'different', 'not_sure'];
+
+/** The final answers: the three current ones, older answer types as one line, and under
+ * Same and Different how many of their pairs have a note of each category. */
+function FinalAnswers({
+  verdicts,
+  categories,
+}: Readonly<{ verdicts: Record<string, number>; categories: Partial<Record<'same' | 'different', Record<string, number>>> }>) {
+  const { t } = useTranslation();
+  const total = Object.values(verdicts).reduce((a, n) => a + n, 0);
+  if (total === 0) return <p className="text-sm text-gray-500">{t('dedup.admin.overview.noAnswers')}</p>;
+  // Anything else the server counts goes with the older answers, so nothing is lost.
+  const olderKeys = Object.keys(verdicts).filter((k) => !CURRENT_VERDICTS.includes(k));
+  const older = olderKeys.reduce((a, k) => a + verdicts[k], 0);
+  const olderSplit = [...OLDER_VERDICTS, ...olderKeys.filter((k) => !OLDER_VERDICTS.includes(k))]
+    .filter((k) => verdicts[k])
+    .map((k) => `${verdictLabel(k)}: ${formatNumber(verdicts[k])}`)
+    .join(' · ');
+  const rows = [
+    ...CURRENT_VERDICTS.map((k) => ({ key: k, label: answerLabel(k), n: verdicts[k] ?? 0, title: undefined as string | undefined })),
+    ...(older > 0 ? [{ key: '_older', label: t('dedup.admin.overview.olderAnswers'), n: older, title: olderSplit }] : []),
+  ];
+  return (
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+      <ul className="space-y-2.5">
+        {rows.map((r) => (
+          <li key={r.key}>
+            <BarRow label={r.label} n={r.n} of={total} />
+            {r.title && <p className="mt-0.5 text-xs text-gray-500">{r.title}</p>}
+          </li>
+        ))}
+      </ul>
+      <CategoryBreakdown verdict="same" pairs={verdicts.same ?? 0} rows={categories.same ?? {}} />
+      <CategoryBreakdown verdict="different" pairs={verdicts.different ?? 0} rows={categories.different ?? {}} />
+    </div>
+  );
+}
+
+const DOT = { same: 'bg-green-600', different: 'bg-red-600' } as const;
+
+/** One verdict's pairs by note category, out of its pairs; pairs without a category last. */
+function CategoryBreakdown({ verdict, pairs, rows }: Readonly<{ verdict: 'same' | 'different'; pairs: number; rows: Record<string, number> }>) {
+  const { t } = useTranslation();
+  const groupOf = (k: string) => ((NOTE_KINDS.same as readonly string[]).includes(k) ? 'same' : 'different');
+  const kinds = Object.entries(rows)
+    .filter(([k]) => !k.startsWith('_'))
+    .sort((a, b) => b[1] - a[1]);
+  const rest = (['_no_category', '_no_notes'] as const).filter((k) => rows[k]);
+  return (
+    <div>
+      <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-gray-500">
+        {t('dedup.admin.overview.byCategory', { answer: answerLabel(verdict) })}
+      </h3>
+      <p className="mb-2.5 text-xs text-gray-500">{t('dedup.admin.overview.byCategoryHelp')}</p>
+      {pairs === 0 ? (
+        <p className="text-sm text-gray-500">{t('dedup.admin.overview.noneSoFar')}</p>
+      ) : (
+        <ul className="space-y-2">
+          {kinds.map(([k, n]) => (
+            <li key={k} title={groupOf(k) !== verdict ? t(`dedup.admin.overview.otherGroup.${verdict}`) : undefined}>
+              <BarRow
+                label={
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className={`h-2 w-2 shrink-0 rounded-full ${DOT[groupOf(k)]}`} aria-hidden />
+                    {t(`dedup.notes.kind.options.${k as NoteKind}.label`, { defaultValue: k })}
+                  </span>
+                }
+                n={n}
+                of={pairs}
+                small
+              />
+            </li>
+          ))}
+          {rest.map((k) => (
+            <li key={k}>
+              <BarRow label={<span className="italic text-gray-500">{t(`dedup.admin.overview.${k === '_no_notes' ? 'noNotes' : 'noCategory'}`)}</span>} n={rows[k]} of={pairs} small muted />
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function BarRow({ label, n, of, small = false, muted = false }: Readonly<{ label: ReactNode; n: number; of: number; small?: boolean; muted?: boolean }>) {
+  const share = of > 0 ? (n / of) * 100 : 0;
+  return (
+    <>
+      <div className={`flex justify-between gap-3 ${small ? 'text-xs' : 'text-sm'}`}>
+        <span className="min-w-0 text-gray-700">{label}</span>
+        <span className="shrink-0 tabular-nums text-gray-900">
+          {formatNumber(n)} <span className="text-xs text-gray-400">({formatNumber(Math.round(share))}%)</span>
+        </span>
+      </div>
+      <div className={`mt-1 overflow-hidden rounded-full bg-gray-100 ${small ? 'h-1' : 'h-1.5'}`}>
+        <span className={`block h-full rounded-full ${muted ? 'bg-gray-300' : 'bg-gray-700'}`} style={{ width: `${Math.min(share, 100)}%` }} />
+      </div>
+    </>
   );
 }
 

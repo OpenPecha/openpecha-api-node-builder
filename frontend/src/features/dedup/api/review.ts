@@ -425,6 +425,9 @@ export interface AdminOverview {
   totals: WorkCounts;
   batches: AdminBatch[];
   verdicts: Record<string, number>;
+  /** `same` / `different`: pairs per note category, plus `_no_notes` and `_no_category`.
+   * A pair with several categories counts under each. */
+  verdict_categories: Partial<Record<'same' | 'different', Record<string, number>>>;
   abstention_reasons: Record<string, number>;
   issues: Record<string, number>;
   sync: SyncHealth;

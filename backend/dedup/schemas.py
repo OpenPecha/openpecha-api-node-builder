@@ -349,6 +349,9 @@ class AdminOverviewOut(BaseModel):
     batches: list[AdminBatchOut]
     # Current answer per decided item.
     verdicts: dict[str, int]
+    # "same" / "different": pairs per note category, plus "_no_notes" and "_no_category".
+    # A pair with several categories counts under each.
+    verdict_categories: dict[str, dict[str, int]] = Field(default_factory=dict)
     abstention_reasons: dict[str, int]
     issues: dict[str, int]
     sync: SyncHealthOut

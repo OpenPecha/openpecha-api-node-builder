@@ -82,6 +82,34 @@ def _in_period(t: Optional[datetime], since: Optional[datetime], until: Optional
     return t is not None and (since is None or t >= since) and (until is None or t < until)
 
 
+# In a verdict's category counts: pairs with no notes at all, and pairs whose notes have
+# no category.
+NO_NOTES = "_no_notes"
+NO_CATEGORY = "_no_category"
+
+
+def verdict_categories(decisions: list[DedupDecision]) -> dict[str, dict[str, int]]:
+    """For "same" and "different": how many pairs have a note of each category (the
+    note types from the annotation guidelines). A pair with notes of several categories
+    counts under each, so the counts can add up to more than the verdict's pairs. Older
+    notes hold one category as ``kind``, newer ones a list as ``kinds``."""
+    out: dict[str, Counter] = {"same": Counter(), "different": Counter()}
+    for d in decisions:
+        if d.verdict not in out:
+            continue
+        notes = [n for n in ((d.partner_payload or {}).get("notes") or []) if isinstance(n, dict)]
+        kinds: set[str] = set()
+        for n in notes:
+            kinds.update(k for k in (n.get("kinds") or []) if isinstance(k, str))
+            if isinstance(n.get("kind"), str):
+                kinds.add(n["kind"])
+        if kinds:
+            out[d.verdict].update(kinds)
+        else:
+            out[d.verdict][NO_CATEGORY if notes else NO_NOTES] += 1
+    return {v: dict(c) for v, c in out.items()}
+
+
 def overview(db: Session, since: Optional[datetime] = None, until: Optional[datetime] = None) -> AdminOverviewOut:
     """With ``since``/``until`` (``until`` excluded), the work done in that period:
     pairs given out and answered, final answers, pairs both annotators finished, and
@@ -140,6 +168,7 @@ def overview(db: Session, since: Optional[datetime] = None, until: Optional[date
             for b in sorted(batches, key=lambda b: (b.get("created_at") or "", b["batch_id"]))
         ],
         verdicts=dict(verdicts),
+        verdict_categories=verdict_categories(decisions),
         abstention_reasons=dict(reasons),
         issues=dict(issues),
         sync=SyncHealthOut(**repo.sync_health(db)),

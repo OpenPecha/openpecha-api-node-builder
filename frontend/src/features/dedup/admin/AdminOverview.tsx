@@ -237,12 +237,13 @@ function SyncLine({ sync }: Readonly<{ sync: SyncHealth }>) {
 }
 
 // Like the Outliner's "Available Batches": per batch, how many pairs are left to hand out,
-// being worked on, and done. Total and Done come from BDRC; BDRC does not know which
-// pairs were handed out, so Available and In progress use the Cataloger's assignments.
+// being worked on, and done. Total and Done come from BDRC. Available is what "Assign me
+// work" can still give: new in BDRC and not handed out here. Pairs BDRC sent already
+// answered are Done, not Available.
 function batchRow(b: AdminBatch) {
   const total = b.n_items;
   const done = b.status_counts.finalized ?? 0;
-  const available = Math.max(0, total - b.pairs_handed_out);
+  const available = b.pairs_available;
   const inProgress = Math.max(0, total - available - done);
   return { total, available, inProgress, done };
 }

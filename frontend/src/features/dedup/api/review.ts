@@ -404,6 +404,8 @@ export interface AdminBatch {
   assigned_done: number;
   // Distinct pairs handed out to at least one annotator.
   pairs_handed_out: number;
+  // Pairs "Assign me work" can still hand out: new in BDRC and not handed out yet.
+  pairs_available: number;
 }
 
 export interface SyncHealth {

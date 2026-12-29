@@ -112,6 +112,23 @@ def verdict_categories(decisions: list[DedupDecision]) -> dict[str, dict[str, in
     return {v: dict(c) for v, c in out.items()}
 
 
+def available_pairs(db: Session, batch_id: str) -> int:
+    """Pairs "Assign me work" can still hand out: new in BDRC and not held or corrected
+    here. A batch can arrive with pairs BDRC already answered, so the batch size less
+    what was handed out is not enough."""
+    available = offset = 0
+    while True:
+        page = client.list_items(batch_id, status="new", offset=offset, limit=client.MAX_PAGE)
+        ids = [r["item_id"] for r in page.get("items") or []]
+        if not ids:
+            return available
+        taken = repo.assigned_item_ids(db, ids) | repo.corrected_item_ids(db, ids)
+        available += sum(1 for i in ids if i not in taken)
+        offset += len(ids)
+        if offset >= (page.get("total") or 0):
+            return available
+
+
 def overview(db: Session, since: Optional[datetime] = None, until: Optional[datetime] = None) -> AdminOverviewOut:
     """With ``since``/``until`` (``until`` excluded), the work done in that period:
     pairs given out and answered, final answers, pairs both annotators finished, and
@@ -120,6 +137,11 @@ def overview(db: Session, since: Optional[datetime] = None, until: Optional[date
     try:
         batches = client.list_batches()
         stats = client.batch_stats()
+        # Only batches with new pairs left can have any to hand out.
+        available = {
+            b["batch_id"]: available_pairs(db, b["batch_id"]) if stats.get(b["batch_id"], {}).get("new") else 0
+            for b in batches
+        }
     except ReviewApiError as exc:
         raise bdrc_error(exc) from exc
     since, until = utc_naive(since), utc_naive(until)
@@ -166,6 +188,7 @@ def overview(db: Session, since: Optional[datetime] = None, until: Optional[date
                 assigned=ours.get(b["batch_id"], {}).get("assigned", 0),
                 assigned_done=ours.get(b["batch_id"], {}).get("done", 0),
                 pairs_handed_out=ours.get(b["batch_id"], {}).get("pairs", 0),
+                pairs_available=available[b["batch_id"]],
             )
             for b in sorted(batches, key=lambda b: (b.get("created_at") or "", b["batch_id"]))
         ],

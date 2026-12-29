@@ -330,6 +330,8 @@ class AdminBatchOut(BaseModel):
     assigned_done: int = 0
     # Distinct pairs handed out to at least one annotator.
     pairs_handed_out: int = 0
+    # Pairs "Assign me work" can still hand out: new in BDRC and not handed out here.
+    pairs_available: int = 0
 
 
 class DoubleReviewCounts(BaseModel):

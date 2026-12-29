@@ -43,10 +43,13 @@ _DONE_AT_BDRC = ("annotated", "reviewed")
 # current answer is its newest one, whoever gave it. In a period: texts handed out in it,
 # answers given in it, and time on texts worked on in it; in_progress is always what they
 # hold now, and last_activity is over all time.
+# extra_names: how many 2nd, 3rd, 4th, 5th, and 6th or later persons their answers have; each
+# person counts once per text, even in two roles.
 _PEOPLE = text(
     """
     WITH current AS (
-        SELECT DISTINCT ON (batch_id, item_id) batch_id, item_id, user_id, person_answer, text_rejected, decided_at
+        SELECT DISTINCT ON (batch_id, item_id)
+               batch_id, item_id, user_id, person_answer, text_rejected, persons, decided_at
         FROM author_identification_answers
         ORDER BY batch_id, item_id, created_at DESC
     ),
@@ -61,8 +64,20 @@ _PEOPLE = text(
         SELECT user_id,
                count(*) FILTER (WHERE in_period AND NOT text_rejected AND person_answer IS DISTINCT FROM 'unknown') AS answered,
                count(*) FILTER (WHERE in_period AND (text_rejected OR person_answer = 'unknown')) AS skipped,
+               ARRAY[
+                   count(*) FILTER (WHERE in_period AND names >= 2),
+                   count(*) FILTER (WHERE in_period AND names >= 3),
+                   count(*) FILTER (WHERE in_period AND names >= 4),
+                   count(*) FILTER (WHERE in_period AND names >= 5),
+                   coalesce(sum(names - 5) FILTER (WHERE in_period AND names >= 6), 0)::bigint
+               ] AS extra_names,
                max(decided_at) AS last_answer
-        FROM (SELECT *, decided_at >= :since AND decided_at < :until AS in_period FROM current) c
+        FROM (
+            SELECT current.*, decided_at >= :since AND decided_at < :until AS in_period,
+                   (SELECT count(DISTINCT coalesce(p->>'p_id', trim(p->>'name_bo')))
+                    FROM json_array_elements(persons) p) AS names
+            FROM current
+        ) c
         GROUP BY user_id
     ),
     spent AS (
@@ -73,6 +88,7 @@ _PEOPLE = text(
     SELECT u.id AS user_id,
            coalesce(g.given, 0) AS given, coalesce(g.in_progress, 0) AS in_progress,
            coalesce(a.answered, 0) AS answered, coalesce(a.skipped, 0) AS skipped,
+           coalesce(a.extra_names, ARRAY[0, 0, 0, 0, 0]) AS extra_names,
            coalesce(s.seconds, 0) AS seconds,
            greatest(g.last_given, a.last_answer, s.last_seen) AS last_activity
     FROM users u
@@ -169,6 +185,7 @@ def people(db: Session, since: datetime | None = None, until: datetime | None = 
             in_progress=r["in_progress"],
             answered=r["answered"],
             skipped=r["skipped"],
+            extra_names=r["extra_names"],
             minutes=round((r["seconds"] or 0) / 60),
             last_activity=r["last_activity"],
         )

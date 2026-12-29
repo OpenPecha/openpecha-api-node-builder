@@ -14,7 +14,7 @@ import { spent, tone, utc } from './adminFormat';
 
 type Role = 'all' | 'annotator' | 'admin';
 type Status = 'all' | 'working' | 'notStarted';
-type SortKey = 'name' | 'given' | 'in_progress' | 'answered' | 'skipped' | 'minutes' | 'perText' | 'last_activity';
+type SortKey = 'name' | 'given' | 'in_progress' | 'answered' | 'extra_names' | 'skipped' | 'minutes' | 'perText' | 'last_activity';
 
 const ROLES: Role[] = ['all', 'annotator', 'admin'];
 const STATUSES: Status[] = ['all', 'working', 'notStarted'];
@@ -115,13 +115,14 @@ export default function AdminAnnotators() {
 
       {annotators.data && (
         <div className="overflow-x-auto rounded-lg border border-gray-200 bg-white">
-          <table className="w-full min-w-[860px] text-sm">
+          <table className="w-full min-w-[980px] text-sm">
             <thead className="bg-gray-50">
               <tr>
                 {header('name', false)}
                 {header('given', true, t('annotators.col.givenTip'))}
                 {header('in_progress', true, t('annotators.col.in_progressTip'))}
                 {header('answered')}
+                {header('extra_names', true, t('annotators.col.extra_namesTip'))}
                 {header('skipped')}
                 {header('minutes', true, t('annotators.col.minutesTip'))}
                 {header('perText', true, t('annotators.col.perTextTip'))}
@@ -131,7 +132,7 @@ export default function AdminAnnotators() {
             <tbody className="divide-y divide-gray-100">
               {rows.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className={`${TD} py-8 text-center text-gray-500`}>
+                  <td colSpan={9} className={`${TD} py-8 text-center text-gray-500`}>
                     {annotators.data.length === 0 ? t('overview.nobody') : t('annotators.noMatch')}
                   </td>
                 </tr>
@@ -169,6 +170,12 @@ function PersonRow({ person: p }: Readonly<{ person: PersonProgress }>) {
       <td className={`${TD_NUM} ${tone(p.given)}`}>{p.given}</td>
       <td className={`${TD_NUM} ${tone(p.in_progress, 'text-amber-700')}`}>{p.in_progress}</td>
       <td className={`${TD_NUM} ${tone(p.answered, 'text-green-700')}`}>{p.answered}</td>
+      <td className={`${TD_NUM} ${tone(p.extra_names)}`}>
+        {p.extra_names}
+        {p.extra_texts > 0 && (
+          <div className="text-xs whitespace-nowrap text-gray-500">{t('annotators.inTexts', { count: p.extra_texts })}</div>
+        )}
+      </td>
       <td className={`${TD_NUM} ${tone(p.skipped)}`}>{p.skipped}</td>
       <td className={`${TD_NUM} ${tone(p.minutes)}`}>{started(p) ? spent(p.minutes) : '–'}</td>
       <td className={`${TD_NUM} ${tone(each ?? 0)}`}>{each === null ? '–' : spent(each)}</td>

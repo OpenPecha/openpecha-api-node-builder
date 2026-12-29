@@ -342,6 +342,10 @@ class PersonProgressOut(BaseModel):
     # Their current answers: with persons, or skipped ("I don't know" or a rejected text).
     answered: int
     skipped: int
+    # The persons they gave after the first one of each text (2nd, 3rd...), and in how many
+    # texts. Names written only in the note are not counted.
+    extra_names: int
+    extra_texts: int
     minutes: int
     last_activity: datetime | None
 

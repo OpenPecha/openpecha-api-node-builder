@@ -222,6 +222,8 @@ class TaskListOut(BaseModel):
     # Every matching text in order ("batch/item"), not just this page: Previous / Next on a text
     # go through all of them.
     ids: list[str]
+    # Names after the 1st one of each text (2nd, 3rd...), in every matching text together.
+    extra_names: int
     # For the filters: every batch, and everyone who gave a current answer or holds a text.
     batches: list[str]
     people: list[TaskPersonOut]

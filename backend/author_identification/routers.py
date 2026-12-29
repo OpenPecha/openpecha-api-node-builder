@@ -295,13 +295,15 @@ def admin_tasks(
     status: Literal["", "open", "in_progress", "answered", "skipped"] = "",
     answer: Literal["", "bdrc", "not_in_bdrc", "unknown", "rejected", "none"] = "",
     person: str = Query("", max_length=200, description="Gave the current answer, or holds the text"),
+    extra: Literal["", "any", "third", "first_only"] = Query(
+        "", description="By the names in the answer: a 2nd name or more, a 3rd or more, or only the 1st"),
     sort: Literal["id", "id_desc", "latest"] = "id",
     offset: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=200),
     db: Session = Depends(get_db),
 ):
     """Every text of every batch, by item ID, with its current answer and who gave it."""
-    filters = overview.TaskFilters(q=q, batch=batch, status=status, answer=answer, person=person, sort=sort)
+    filters = overview.TaskFilters(q=q, batch=batch, status=status, answer=answer, person=person, extra=extra, sort=sort)
     try:
         return overview.all_tasks(db, filters, offset, limit)
     except EditionsApiError as exc:

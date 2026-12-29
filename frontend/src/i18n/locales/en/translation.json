@@ -2547,8 +2547,16 @@
         "batch": "Batch",
         "status": "Status",
         "answer": "Answer",
-        "person": "Person"
+        "person": "Person",
+        "extra": "Extra names"
       },
+      "extra": {
+        "any": "2nd name or more",
+        "third": "3rd name or more",
+        "first_only": "None (1st name only)"
+      },
+      "extraCount_one": "{{count}} extra name",
+      "extraCount_other": "{{count}} extra names",
       "answer": {
         "bdrc": "In BDRC",
         "not_in_bdrc": "Not in BDRC",

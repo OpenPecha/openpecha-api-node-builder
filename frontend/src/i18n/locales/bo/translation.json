@@ -2400,8 +2400,16 @@
         "batch": "ཚན་པ།",
         "status": "གནས་སྟངས།",
         "answer": "ལན།",
-        "person": "མི་སྣ།"
+        "person": "མི་སྣ།",
+        "extra": "མིང་འཕར་མ།"
       },
+      "extra": {
+        "any": "མིང་གཉིས་པའམ་དེ་ལས་མང་བ།",
+        "third": "མིང་གསུམ་པའམ་དེ་ལས་མང་བ།",
+        "first_only": "མེད། (མིང་དང་པོ་ཁོ་ན།)"
+      },
+      "extraCount_one": "མིང་འཕར་མ་ {{count}}",
+      "extraCount_other": "མིང་འཕར་མ་ {{count}}",
       "answer": {
         "bdrc": "BDRC ནང་ཡོད།",
         "not_in_bdrc": "BDRC ནང་མེད།",

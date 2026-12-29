@@ -2423,17 +2423,24 @@
         "in_progress": "In progress",
         "in_progressTip": "Texts they hold now without an answer.",
         "answered": "Answered",
+        "answeredTip": "Texts answered. Each one has a 1st name, usually the main author.",
         "extra_names": "Extra names",
-        "extra_namesTip": "2nd, 3rd or later person added to a text with a role. Names written only in the note are not counted.",
+        "extra_namesTip": "People added to a text after the 1st name, in any role: the 2nd name, the 3rd name and so on. Names written only in the note are not counted.",
         "skipped": "Skipped",
         "minutes": "Total time",
         "minutesTip": "Time spent with a text open.",
-        "perText": "Average per text",
+        "perText": "Avg. per text",
         "perTextTip": "Time divided by texts answered or skipped.",
         "last_activity": "Last activity"
       },
-      "inTexts_one": "in {{count}} text",
-      "inTexts_other": "in {{count}} texts",
+      "place": {
+        "second": "2nd",
+        "third": "3rd",
+        "fourth": "4th",
+        "fifth": "5th",
+        "later": "6th+"
+      },
+      "placeName": "{{place}} name",
       "seeTasks": "See this person’s texts",
       "clickName": "Click a name to see that person’s texts."
     },

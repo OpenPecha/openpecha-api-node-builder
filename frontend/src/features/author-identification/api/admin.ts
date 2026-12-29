@@ -22,9 +22,8 @@ export interface PersonProgress {
   in_progress: number;
   answered: number;
   skipped: number;
-  /** Persons given after the first one of each text (2nd, 3rd...), and in how many texts. */
-  extra_names: number;
-  extra_texts: number;
+  /** The persons given after the 1st one of each text: how many 2nd, 3rd, 4th, 5th, and 6th or later. */
+  extra_names: number[];
   minutes: number;
   last_activity: string | null;
 }

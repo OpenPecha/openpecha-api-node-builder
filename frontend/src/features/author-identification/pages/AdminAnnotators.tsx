@@ -11,7 +11,7 @@ import type { PersonProgress } from '../api/admin';
 import { useAnnotators } from '../hooks';
 import { useT } from '../i18n';
 import { FIELD } from '../utils';
-import { spent, tone, utc } from './adminFormat';
+import { PLACES, spent, tone, utc } from './adminFormat';
 
 type Role = 'all' | 'annotator' | 'admin';
 type Status = 'all' | 'working' | 'notStarted';
@@ -155,15 +155,6 @@ export default function AdminAnnotators() {
     </div>
   );
 }
-
-// The 2nd, 3rd, 4th, 5th, and 6th or later names, in the order of extra_names.
-const PLACES = [
-  { key: 'second', color: 'bg-blue-600' },
-  { key: 'third', color: 'bg-orange-600' },
-  { key: 'fourth', color: 'bg-teal-600' },
-  { key: 'fifth', color: 'bg-purple-600' },
-  { key: 'later', color: 'bg-gray-500' },
-] as const;
 
 /** Each place's count (2nd, 3rd...) and all the extra names together, above a bar split by
  * place, as the counts on the Overview; the longest bar is the person with the most. */

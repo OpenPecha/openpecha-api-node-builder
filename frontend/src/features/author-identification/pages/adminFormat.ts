@@ -13,6 +13,15 @@ export function spent(minutes: number): string {
 /** Grey for 0, so a table of zeros still reads as a table. */
 export const tone = (n: number, color = 'text-gray-900') => (n ? color : 'text-gray-400');
 
+/** The 2nd, 3rd, 4th, 5th, and 6th or later names of an answer, each in its colour. */
+export const PLACES = [
+  { key: 'second', color: 'bg-blue-600' },
+  { key: 'third', color: 'bg-orange-600' },
+  { key: 'fourth', color: 'bg-teal-600' },
+  { key: 'fifth', color: 'bg-purple-600' },
+  { key: 'later', color: 'bg-gray-500' },
+] as const;
+
 /** The admin page of a text: /author-identification-admin/texts/<batch>/<item>. */
 export const adminTextPath = (textId: string) => `/author-identification-admin/texts/${textId}`;
 

@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { SimplePagination } from '@/components/ui/simple-pagination';
-import type { AdminTaskAnswer, AdminTaskRow, AdminTaskSort, AdminTaskStatus } from '../api/admin';
+import type { AdminTaskAnswer, AdminTaskExtra, AdminTaskRow, AdminTaskSort, AdminTaskStatus } from '../api/admin';
 import { tibetan } from '../api/tasks';
 import { useAdminTasks } from '../hooks';
 import { useT } from '../i18n';
@@ -23,9 +23,10 @@ const SEARCH_DELAY = 350;
 
 const STATUSES: AdminTaskStatus[] = ['open', 'in_progress', 'answered', 'skipped'];
 const ANSWERS: AdminTaskAnswer[] = ['bdrc', 'not_in_bdrc', 'unknown', 'rejected', 'none'];
+const EXTRAS: AdminTaskExtra[] = ['any', 'third', 'first_only'];
 const SORTS: AdminTaskSort[] = ['id', 'id_desc', 'latest'];
 // URL keys of the filters behind the Filters button (search and sort sit outside it).
-const FILTER_KEYS = ['batch', 'status', 'answer', 'person'] as const;
+const FILTER_KEYS = ['batch', 'status', 'answer', 'person', 'extra'] as const;
 type FilterKey = (typeof FILTER_KEYS)[number];
 
 const STATUS_STYLE: Record<AdminTaskStatus, string> = {
@@ -54,6 +55,7 @@ export default function AdminTasks() {
     status: (get('status') || undefined) as AdminTaskStatus | undefined,
     answer: (get('answer') || undefined) as AdminTaskAnswer | undefined,
     person: get('person') || undefined,
+    extra: (get('extra') || undefined) as AdminTaskExtra | undefined,
     sort,
     offset: page * PAGE,
     limit: PAGE,
@@ -98,6 +100,7 @@ export default function AdminTasks() {
   const valueLabel = (key: FilterKey, v: string): string => {
     if (key === 'status') return t(`adminTasks.status.${v}`);
     if (key === 'answer') return t(`adminTasks.answer.${v}`);
+    if (key === 'extra') return t(`adminTasks.extra.${v}`);
     if (key === 'person') return people.find((p) => p.user_id === v)?.name ?? v;
     return v;
   };
@@ -142,7 +145,10 @@ export default function AdminTasks() {
 
         <div className="flex flex-wrap items-center gap-2">
           {list.data && (
-            <span className="mr-1 text-sm text-gray-500 tabular-nums">{t('adminTasks.count', { count: total })}</span>
+            <span className="mr-1 text-sm text-gray-500 tabular-nums">
+              {t('adminTasks.count', { count: total })}
+              {list.data.extra_names > 0 && ` · ${t('adminTasks.extraCount', { count: list.data.extra_names })}`}
+            </span>
           )}
           <Button
             variant="outline"
@@ -172,7 +178,7 @@ export default function AdminTasks() {
       </div>
 
       {showFilters && (
-        <div className="grid grid-cols-1 gap-3 rounded-lg border border-gray-200 bg-gray-50 p-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-1 gap-3 rounded-lg border border-gray-200 bg-gray-50 p-3 sm:grid-cols-2 lg:grid-cols-5">
           <FilterSelect
             label={t('adminTasks.filter.batch')}
             value={get('batch')}
@@ -200,6 +206,13 @@ export default function AdminTasks() {
             onChange={(v) => set('person', v)}
             any={t('adminTasks.any')}
             options={people.map((p) => ({ value: p.user_id, label: p.name }))}
+          />
+          <FilterSelect
+            label={t('adminTasks.filter.extra')}
+            value={get('extra')}
+            onChange={(v) => set('extra', v)}
+            any={t('adminTasks.any')}
+            options={EXTRAS.map((e) => ({ value: e, label: t(`adminTasks.extra.${e}`) }))}
           />
         </div>
       )}

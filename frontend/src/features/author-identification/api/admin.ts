@@ -62,6 +62,8 @@ export interface AdminTaskRow {
 
 /** The current answer's kind: persons in BDRC, not in BDRC, "I don't know", a rejected text, or no answer. */
 export type AdminTaskAnswer = 'bdrc' | 'not_in_bdrc' | 'unknown' | 'rejected' | 'none';
+/** By the names in the answer: a 2nd name or more, a 3rd or more, or only the 1st. */
+export type AdminTaskExtra = 'any' | 'third' | 'first_only';
 export type AdminTaskSort = 'id' | 'id_desc' | 'latest';
 
 export interface AdminTaskQuery {
@@ -72,6 +74,7 @@ export interface AdminTaskQuery {
   answer?: AdminTaskAnswer;
   /** A user id: gave the current answer, or holds the text. */
   person?: string;
+  extra?: AdminTaskExtra;
   sort?: AdminTaskSort;
   offset: number;
   limit: number;
@@ -82,6 +85,8 @@ export interface AdminTaskList {
   rows: AdminTaskRow[];
   /** Every matching text in order ("batch/item"), not just this page. */
   ids: string[];
+  /** Names after the 1st one of each text (2nd, 3rd...), in every matching text together. */
+  extra_names: number;
   /** For the filters: every batch, and everyone who gave a current answer or holds a text. */
   batches: string[];
   people: { user_id: string; name: string }[];

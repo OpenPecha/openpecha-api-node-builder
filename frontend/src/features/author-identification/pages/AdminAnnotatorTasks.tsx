@@ -10,7 +10,7 @@ import { roleLabel, skipLabel } from '../guidelines';
 import { useAnnotatorTasks } from '../hooks';
 import { useT } from '../i18n';
 import { bdrcPage, FIELD } from '../utils';
-import { adminTextPath, type FromList, spent, utc } from './adminFormat';
+import { adminTextPath, type FromList, PLACES, spent, utc } from './adminFormat';
 import { Segments } from './AdminAnnotators';
 
 type Filter = 'all' | TaskStatus;
@@ -196,18 +196,33 @@ function TaskRow({ task, from }: Readonly<{ task: AnnotatorTask; from: FromList 
   );
 }
 
+/** Marks an extra name with its place in the answer (2nd, 3rd...), in the colours of the Annotators tab. */
+function PlaceTag({ index }: Readonly<{ index: number }>) {
+  const t = useT();
+  const place = PLACES[Math.min(index, PLACES.length) - 1];
+  return (
+    <span className="ml-2 inline-flex items-center gap-1 align-middle text-xs whitespace-nowrap text-gray-700">
+      <span className={`h-1.5 w-1.5 rounded-full ${place.color}`} aria-hidden="true" />
+      {t('annotators.placeName', { place: t(`annotators.place.${place.key}`) })}
+    </span>
+  );
+}
+
 /** An answer as it was given: the persons in their roles, or why the text was skipped. */
 export function AnswerSummary({ answer: given }: Readonly<{ answer: ApiAnswer }>) {
   const t = useT();
   const answer = savedOf(given);
   if (!answer) return <span className="text-gray-500">{t('tasks.unreadable')}</span>;
+  // Each person once, in order: the 1st, then the extra names. A second role adds no name.
+  const who = answer.kind === 'skipped' ? [] : answer.persons.map((p) => (p.inBdrc ? p.personId : p.name.trim()));
+  const names = [...new Set(who)];
   return (
     <div className="space-y-1">
       {answer.kind === 'skipped' ? (
         <div className="text-gray-700">{skipLabel(answer.reason)}</div>
       ) : (
         <ul className="space-y-0.5">
-          {answer.persons.map((p) => (
+          {answer.persons.map((p, i) => (
             <li key={`${p.inBdrc ? p.personId : p.name}|${p.role}|${p.roleOther ?? ''}`} className="text-gray-900">
               {p.inBdrc ? (
                 <a href={bdrcPage(p.personId)} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="font-monlam text-sm leading-relaxed hover:text-blue-700 hover:underline">
@@ -223,6 +238,7 @@ export function AnswerSummary({ answer: given }: Readonly<{ answer: ApiAnswer }>
                 {p.role === 'other' && p.roleOther ? p.roleOther : roleLabel(p.role)}
                 {p.confidence != null && ` · ${t('tasks.sure', { n: p.confidence })}`}
               </span>
+              {names.indexOf(who[i]) > 0 && who.indexOf(who[i]) === i && <PlaceTag index={names.indexOf(who[i])} />}
             </li>
           ))}
         </ul>

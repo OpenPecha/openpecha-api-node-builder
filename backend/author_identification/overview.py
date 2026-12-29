@@ -319,6 +319,7 @@ class TaskFilters:
     status: str = ""     # open / in_progress / answered / skipped
     answer: str = ""     # bdrc / not_in_bdrc / unknown / rejected / none
     person: str = ""     # a user id: gave the current answer, or holds the text
+    extra: str = ""      # by the names in the answer: any (2 or more) / third (3 or more) / first_only
     sort: str = "id"     # id / id_desc / latest (newest answer first)
 
 
@@ -329,6 +330,8 @@ class _Task:
     holder: str | None
     status: str
     kind: str
+    # Different persons in the answer; those after the 1st are its extra names.
+    names: int
 
 
 def all_tasks(db: Session, f: TaskFilters, offset: int, limit: int) -> TaskListOut:
@@ -360,9 +363,15 @@ def all_tasks(db: Session, f: TaskFilters, offset: int, limit: int) -> TaskListO
             assigned_to=names.get(t.holder) if t.holder and not t.answer else None,
         ) for t in page],
         ids=[f"{t.item['batch_id']}/{t.item['item_id']}" for t in tasks],
+        extra_names=sum(max(t.names - 1, 0) for t in tasks),
         batches=batches,
         people=sorted(({"user_id": u, "name": names.get(u, u)} for u in people), key=lambda p: p["name"].lower()),
     )
+
+
+def _names_in(answer: AuthorAnswer | None) -> int:
+    """Different persons in an answer, each once even in two roles, as _PEOPLE counts them."""
+    return len({p.get("p_id") or (p.get("name_bo") or "").strip() for p in answer.persons}) if answer else 0
 
 
 def _task(it: dict[str, Any], current: dict[Key, AuthorAnswer], holding: dict[Key, str]) -> _Task:
@@ -380,7 +389,11 @@ def _task(it: dict[str, Any], current: dict[Key, AuthorAnswer], holding: dict[Ke
         kind = "rejected"
     else:
         kind = answer.person_answer or "none"
-    return _Task(item=it, answer=answer, holder=None if answer else holder, status=status, kind=kind)
+    return _Task(item=it, answer=answer, holder=None if answer else holder, status=status, kind=kind,
+                 names=_names_in(answer))
+
+
+_EXTRA = {"any": lambda names: names >= 2, "third": lambda names: names >= 3, "first_only": lambda names: names == 1}
 
 
 def _matches(t: _Task, f: TaskFilters) -> bool:
@@ -395,7 +408,8 @@ def _matches(t: _Task, f: TaskFilters) -> bool:
     return ((not f.batch or t.item["batch_id"] == f.batch)
             and (not f.status or t.status == f.status)
             and (not f.answer or t.kind == f.answer)
-            and (not f.person or who == f.person))
+            and (not f.person or who == f.person)
+            and (not f.extra or _EXTRA[f.extra](t.names)))
 
 
 def _sort(tasks: list[_Task], sort: str) -> None:
